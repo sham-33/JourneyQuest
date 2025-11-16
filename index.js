@@ -18,6 +18,7 @@ env.config();
 
 console.log("Forked repo");
 //uploading file
+console.log("Upload Folder: ./uploads");
 
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
