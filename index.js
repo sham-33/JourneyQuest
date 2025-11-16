@@ -6,12 +6,17 @@ import env from "dotenv";
 import bcrypt from "bcryptjs";
 import cookieParser from "cookie-parser";
 import session from "express-session";
-import { authenticateToken, checkAuthStatus, generateToken } from "./middleware/auth.js";
+import {
+  authenticateToken,
+  checkAuthStatus,
+  generateToken,
+} from "./middleware/auth.js";
 
 const app = express();
 const port = 3001;
 env.config();
 
+console.log("Forked repo");
 //uploading file
 
 const storage = multer.diskStorage({
@@ -37,7 +42,7 @@ const db = new pg.Client({
 async function initializeDatabase() {
   try {
     await db.connect();
-    
+
     // First, check if users table exists and fix the id column
     try {
       // Check if the id column is properly set up as SERIAL
@@ -46,15 +51,18 @@ async function initializeDatabase() {
         FROM information_schema.columns 
         WHERE table_name = 'users' AND column_name = 'id'
       `);
-      
-      if (checkSerial.rows.length === 0 || !checkSerial.rows[0].column_default?.includes('nextval')) {
-        console.log('Fixing users table id column...');
-        
+
+      if (
+        checkSerial.rows.length === 0 ||
+        !checkSerial.rows[0].column_default?.includes("nextval")
+      ) {
+        console.log("Fixing users table id column...");
+
         // Drop and recreate the users table with proper SERIAL id
         await db.query(`DROP TABLE IF EXISTS visited_countries CASCADE`);
         await db.query(`DROP TABLE IF EXISTS image_table CASCADE`);
         await db.query(`DROP TABLE IF EXISTS users CASCADE`);
-        
+
         // Recreate users table with proper SERIAL id
         await db.query(`
           CREATE TABLE users(
@@ -65,7 +73,7 @@ async function initializeDatabase() {
             password VARCHAR(255)
           )
         `);
-        
+
         // Recreate visited_countries table
         await db.query(`
           CREATE TABLE visited_countries(
@@ -74,7 +82,7 @@ async function initializeDatabase() {
             user_id INTEGER REFERENCES users(id)
           )
         `);
-        
+
         // Recreate image_table
         await db.query(`
           CREATE TABLE IF NOT EXISTS image_table (
@@ -85,8 +93,8 @@ async function initializeDatabase() {
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
           )
         `);
-        
-        console.log('Users table recreated with proper SERIAL id');
+
+        console.log("Users table recreated with proper SERIAL id");
       } else {
         // Just add email and password columns if they don't exist
         await db.query(`
@@ -96,8 +104,8 @@ async function initializeDatabase() {
         `);
       }
     } catch (error) {
-      console.log('Creating fresh database tables...');
-      
+      console.log("Creating fresh database tables...");
+
       // Create users table with proper SERIAL id
       await db.query(`
         CREATE TABLE IF NOT EXISTS users(
@@ -108,7 +116,7 @@ async function initializeDatabase() {
           password VARCHAR(255)
         )
       `);
-      
+
       // Create other tables
       await db.query(`
         CREATE TABLE IF NOT EXISTS visited_countries(
@@ -118,7 +126,7 @@ async function initializeDatabase() {
         )
       `);
     }
-    
+
     // Create image_table if it doesn't exist
     await db.query(`
       CREATE TABLE IF NOT EXISTS image_table (
@@ -141,12 +149,14 @@ initializeDatabase();
 app.use(bodyParser.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(cookieParser());
-app.use(session({
-  secret: process.env.SESSION_SECRET || 'your-session-secret',
-  resave: false,
-  saveUninitialized: false,
-  cookie: { secure: false } // Set to true in production with HTTPS
-}));
+app.use(
+  session({
+    secret: process.env.SESSION_SECRET || "your-session-secret",
+    resave: false,
+    saveUninitialized: false,
+    cookie: { secure: false }, // Set to true in production with HTTPS
+  })
+);
 app.use(express.static("public"));
 app.use(express.static("uploads"));
 
@@ -183,7 +193,9 @@ async function checkVisitedByUser(userId) {
 }
 
 async function getcurrentuser() {
-  const result = await db.query("SELECT * FROM users WHERE id = $1", [currentUserId]);
+  const result = await db.query("SELECT * FROM users WHERE id = $1", [
+    currentUserId,
+  ]);
   return result.rows[0];
 }
 
@@ -207,7 +219,7 @@ async function getratedcountries() {
     // You can implement this later if needed
     return [];
   } catch (error) {
-    console.error('Error getting rated countries:', error);
+    console.error("Error getting rated countries:", error);
     return [];
   }
 }
@@ -220,22 +232,22 @@ app.get("/dashboard", authenticateToken, async (req, res) => {
   try {
     const currentuser = await getUserById(req.user.id);
     if (!currentuser) {
-      return res.redirect('/auth/login');
+      return res.redirect("/auth/login");
     }
-    
+
     const countries = await checkVisitedByUser(req.user.id);
     const allUsers = await db.query("SELECT * FROM users");
-    
+
     res.render("dashboard.ejs", {
       countries: countries,
       total: countries.length,
       users: allUsers.rows,
       color: currentuser.color,
-      currentUser: currentuser
+      currentUser: currentuser,
     });
   } catch (error) {
-    console.error('Error in /dashboard:', error);
-    res.redirect('/auth/login');
+    console.error("Error in /dashboard:", error);
+    res.redirect("/auth/login");
   }
 });
 
@@ -250,91 +262,100 @@ app.get("/auth/register", (req, res) => {
 
 app.post("/auth/register", async (req, res) => {
   const { name, email, password, confirmPassword, color } = req.body;
-  
+
   try {
     // Validate passwords match
     if (password !== confirmPassword) {
       return res.render("register.ejs", { error: "Passwords do not match" });
     }
-    
+
     // Check if user already exists
-    const existingUser = await db.query("SELECT * FROM users WHERE email = $1", [email]);
+    const existingUser = await db.query(
+      "SELECT * FROM users WHERE email = $1",
+      [email]
+    );
     if (existingUser.rows.length > 0) {
-      return res.render("register.ejs", { error: "User with this email already exists" });
+      return res.render("register.ejs", {
+        error: "User with this email already exists",
+      });
     }
-    
+
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
-    
+
     // Insert user into database
     const result = await db.query(
       "INSERT INTO users (name, email, password, color) VALUES ($1, $2, $3, $4) RETURNING *",
-      [name, email, hashedPassword, color || 'teal']
+      [name, email, hashedPassword, color || "teal"]
     );
-    
+
     const user = result.rows[0];
-    
+
     // Generate JWT token
     const token = generateToken(user);
-    
+
     // Set cookie and redirect
-    res.cookie('token', token, { httpOnly: true, maxAge: 24 * 60 * 60 * 1000 }); // 24 hours
-    res.redirect('/getstart');
-    
+    res.cookie("token", token, { httpOnly: true, maxAge: 24 * 60 * 60 * 1000 }); // 24 hours
+    res.redirect("/getstart");
   } catch (error) {
-    console.error('Registration error:', error);
-    res.render("register.ejs", { error: "Registration failed. Please try again." });
+    console.error("Registration error:", error);
+    res.render("register.ejs", {
+      error: "Registration failed. Please try again.",
+    });
   }
 });
 
 app.post("/auth/login", async (req, res) => {
   const { email, password } = req.body;
-  
+
   try {
     // Find user by email
-    const result = await db.query("SELECT * FROM users WHERE email = $1", [email]);
-    
+    const result = await db.query("SELECT * FROM users WHERE email = $1", [
+      email,
+    ]);
+
     if (result.rows.length === 0) {
       return res.render("login.ejs", { error: "Invalid email or password" });
     }
-    
+
     const user = result.rows[0];
-    
+
     // Check password
     const isValidPassword = await bcrypt.compare(password, user.password);
-    
+
     if (!isValidPassword) {
       return res.render("login.ejs", { error: "Invalid email or password" });
     }
-    
+
     // Generate JWT token
     const token = generateToken(user);
-    
+
     // Set cookie and redirect
-    res.cookie('token', token, { httpOnly: true, maxAge: 24 * 60 * 60 * 1000 }); // 24 hours
-    res.redirect('/getstart');
-    
+    res.cookie("token", token, { httpOnly: true, maxAge: 24 * 60 * 60 * 1000 }); // 24 hours
+    res.redirect("/getstart");
   } catch (error) {
-    console.error('Login error:', error);
+    console.error("Login error:", error);
     res.render("login.ejs", { error: "Login failed. Please try again." });
   }
 });
 
 app.post("/auth/logout", (req, res) => {
-  res.clearCookie('token');
-  res.redirect('/');
+  res.clearCookie("token");
+  res.redirect("/");
 });
 
 app.get("/images", async (req, res) => {
   try {
-    const images = await db.query("SELECT * FROM image_table ORDER BY created_at DESC");
+    const images = await db.query(
+      "SELECT * FROM image_table ORDER BY created_at DESC"
+    );
     const cratings = await getratedcountries();
     res.render("gallery.ejs", {
       users: images.rows,
       ratings: cratings,
     });
   } catch (error) {
-    console.error('Error loading gallery:', error);
+    console.error("Error loading gallery:", error);
     res.render("gallery.ejs", {
       users: [],
       ratings: [],
@@ -346,34 +367,39 @@ app.get("/login", async (req, res) => {
   res.redirect("/auth/login");
 });
 
-app.post("/upload", authenticateToken, upload.single("Uploadimage"), async (req, res) => {
-  console.log(req.file);
-  const country = req.body["country"];
-  const userId = req.user.id;
+app.post(
+  "/upload",
+  authenticateToken,
+  upload.single("Uploadimage"),
+  async (req, res) => {
+    console.log(req.file);
+    const country = req.body["country"];
+    const userId = req.user.id;
 
-  try {
-    const result = await db.query(
-      "SELECT country_code from countries where LOWER(country_name) LIKE $1 || '%' ;",
-      [country.toLowerCase()]
-    );
-    
-    if (result.rows.length === 0) {
-      throw new Error("Country not found");
+    try {
+      const result = await db.query(
+        "SELECT country_code from countries where LOWER(country_name) LIKE $1 || '%' ;",
+        [country.toLowerCase()]
+      );
+
+      if (result.rows.length === 0) {
+        throw new Error("Country not found");
+      }
+
+      const countryCode = result.rows[0].country_code;
+
+      await db.query(
+        "INSERT INTO image_table (country_code,image,user_id) VALUES ($1, $2, $3)",
+        [countryCode, req.file.path, userId]
+      );
+
+      res.redirect("/dashboard");
+    } catch (error) {
+      console.log("Upload error:", error.message);
+      res.redirect("/?error=upload_failed");
     }
-    
-    const countryCode = result.rows[0].country_code;
-    
-    await db.query(
-      "INSERT INTO image_table (country_code,image,user_id) VALUES ($1, $2, $3)",
-      [countryCode, req.file.path, userId]
-    );
-    
-    res.redirect("/dashboard");
-  } catch (error) {
-    console.log("Upload error:", error.message);
-    res.redirect("/?error=upload_failed");
   }
-});
+);
 
 app.post("/getimages", async (req, res) => {
   const inputuser = req.body["user"];
@@ -407,7 +433,7 @@ app.post("/getimages", async (req, res) => {
 });
 
 app.get("/getstart", authenticateToken, async (req, res) => {
-  res.redirect('/dashboard');
+  res.redirect("/dashboard");
 });
 
 // API endpoints for AJAX requests
@@ -423,33 +449,33 @@ app.post("/api/add-country", authenticateToken, async (req, res) => {
 
     const data = result.rows[0];
     const countryCode = data.country_code;
-    
+
     try {
       await db.query(
         "INSERT INTO visited_countries (country_code,user_id) VALUES ($1, $2)",
         [countryCode, userId]
       );
-      
+
       const countries = await checkVisitedByUser(userId);
-      
+
       res.json({
         success: true,
         message: `${input} added successfully!`,
         countryCode: countryCode,
-        total: countries.length
+        total: countries.length,
       });
     } catch (err) {
       console.log(err);
       res.json({
         success: false,
-        message: "Country is already visited, try again."
+        message: "Country is already visited, try again.",
       });
     }
   } catch (err) {
     console.log(err);
     res.json({
       success: false,
-      message: "Country does not exist, try again."
+      message: "Country does not exist, try again.",
     });
   }
 });
@@ -457,7 +483,7 @@ app.post("/api/add-country", authenticateToken, async (req, res) => {
 app.post("/api/remove-country", authenticateToken, async (req, res) => {
   const input = req.body.country;
   const userId = req.user.id;
-  
+
   try {
     const result = await db.query(
       "SELECT country_code FROM countries WHERE LOWER(country_name) LIKE  $1 || '%' ;",
@@ -466,40 +492,40 @@ app.post("/api/remove-country", authenticateToken, async (req, res) => {
 
     const data = result.rows[0];
     const countryCode = data.country_code;
-    
+
     try {
       const deleteResult = await db.query(
         "DELETE FROM visited_countries WHERE country_code=$1 AND user_id=$2",
         [countryCode, userId]
       );
-      
+
       if (deleteResult.rowCount === 0) {
         res.json({
           success: false,
-          message: "Country is not in your visited list."
+          message: "Country is not in your visited list.",
         });
       } else {
         const countries = await checkVisitedByUser(userId);
-        
+
         res.json({
           success: true,
           message: `${input} removed successfully!`,
           countryCode: countryCode,
-          total: countries.length
+          total: countries.length,
         });
       }
     } catch (err) {
       console.log(err);
       res.json({
         success: false,
-        message: "Error removing country."
+        message: "Error removing country.",
       });
     }
   } catch (err) {
     console.log(err);
     res.json({
       success: false,
-      message: "Country does not exist, try again."
+      message: "Country does not exist, try again.",
     });
   }
 });
@@ -552,11 +578,10 @@ app.post("/add", authenticateToken, async (req, res) => {
   }
 });
 
-
 app.post("/delete", authenticateToken, async (req, res) => {
   const input = req.body["country"];
   const userId = req.user.id;
-  
+
   try {
     const result = await db.query(
       "SELECT country_code FROM countries WHERE LOWER(country_name) LIKE  $1 || '%' ;",
